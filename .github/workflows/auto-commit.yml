@@ -2,8 +2,8 @@ name: Automated Heartbeat Commit (Option A)
 
 on:
   schedule:
-    # Trigger every 10 minutes with a 4-minute offset to bypass GitHub top-of-hour queue congestion
-    - cron: '4,14,24,34,44,54 * * * *'
+    # Trigger every 2 hours at :17 past the hour (12 slots/day) to avoid top-of-hour queue congestion and high-frequency throttling
+    - cron: '17 */2 * * *'
   workflow_dispatch: # Enable manual run for immediate verification
 
 permissions:
@@ -25,8 +25,8 @@ jobs:
 
       - name: Configure Git Identity
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "saxamsingh"
+          git config user.email "saxamsingh@users.noreply.github.com"
 
       - name: Pull Latest Changes
         run: |
@@ -43,10 +43,18 @@ jobs:
         run: |
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           git add -f heartbeat.log
-          if git diff --staged --quiet; then
-            echo "No changes staged. Skipping commit."
-          else
+          if ! git diff --staged --quiet; then
             git commit -m "chore(bot): automated heartbeat commit [$TIMESTAMP]"
-            git push origin HEAD:${{ github.ref_name }}
-            echo "Successfully pushed heartbeat commit for $TIMESTAMP"
+            for i in 1 2 3 4; do
+              if git push origin HEAD:${{ github.ref_name }}; then
+                echo "Successfully pushed heartbeat commit for $TIMESTAMP"
+                exit 0
+              fi
+              echo "Push attempt $i failed (likely a concurrent commit). Rebasing and retrying..."
+              git pull --rebase origin ${{ github.ref_name }}
+              sleep $((i * 3))
+            done
+            echo "All push attempts failed" && exit 1
+          else
+            echo "No changes staged. Skipping commit."
           fi
